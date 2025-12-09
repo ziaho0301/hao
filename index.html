@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鐵拳魂：2D 格鬥原型</title>
+    <style>
+        /* 引入 Google Font for a modern look */
+        @import url('https://fonts.googleapis.com/css2?family=Audiowide&family=Noto+Sans+TC:wght@400;700&display=swap');
+
+        body {
+            background-color: #121212;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Noto Sans TC', sans-serif;
+            overflow: hidden; /* 防止滾動條 */
+        }
+
+        /* 主要遊戲容器樣式 */
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 40px rgba(255, 0, 0, 0.5), 0 0 15px rgba(0, 0, 255, 0.5);
+            border: 4px solid #FF0000;
+            border-radius: 12px;
+            overflow: hidden;
+            width: 800px;
+            height: 480px;
+            background: linear-gradient(to bottom, #2c2c2c, #1a1a1a);
+        }
+
+        canvas {
+            display: block;
+            background-color: #000000;
+        }
+
+        /* 介面元素 (HUD) 容器 */
+        #hud-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px 0;
+            z-index: 10;
+        }
+
+        /* 生命條容器 */
+        .health-bar-container {
+            width: 40%;
+            height: 30px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #ffffff;
+            border-radius: 5px;
+            position: relative;
+            margin: 0 10px;
+        }
+
+        /* 生命條內部實際血量 */
+        .health-bar {
+            height: 100%;
+            background-color: #00FF00;
+            transition: width 0.3s ease-out;
+        }
+
+        /* 玩家一生命條：從左向右減少 */
+        #player1HealthBar {
+            transform-origin: left;
+        }
+
+        /* 玩家二生命條：從右向左減少 (使用 transform: scaleX(-1) 技巧) */
+        #player2HealthBar {
+            background-color: #FF69B4; /* 粉紅色，區別玩家 */
+            transform-origin: right;
+            position: absolute;
+            top: 0;
+            right: 0;
+        }
+
+        /* 時間計數器 */
+        #timer {
+            width: 60px;
+            height: 60px;
+            background-color: #FFD700;
+            border: 4px solid #FF0000;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Audiowide', cursive;
+            font-size: 24px;
+            font-weight: bold;
+            color: #121212;
+            box-shadow: 0 0 10px rgba(255, 255, 0, 0.8);
+        }
+
+        /* 結果文字 */
+        #result-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: 'Audiowide', cursive;
+            font-size: 60px;
+            color: #FFFFFF;
+            text-shadow: 0 0 10px #FF0000, 0 0 20px #0000FF;
+            z-index: 20;
+            pointer-events: none; /* 讓滑鼠點擊可以穿透 */
+            opacity: 0;
+            transition: opacity 1s;
+        }
+
+        /* 角色名稱 */
+        .player-name {
+            color: #FFFFFF;
+            font-weight: bold;
+            font-size: 14px;
+            position: absolute;
+            top: 10px;
+        }
+
+        #p1-name { left: 15px; }
+        #p2-name { right: 15px; }
+
+        /* 控制說明 */
+        .controls {
+            position: absolute;
+            bottom: 10px;
+            color: #FFFFFF;
+            font-size: 12px;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 5px 10px;
+            border-radius: 5px;
+            z-index: 10;
+        }
+
+        #controls-p1 { left: 10px; }
+        #controls-p2 { right: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- 遊戲介面 (HUD) -->
+        <div id="hud-container">
+            <!-- 玩家一資訊 -->
+            <span class="player-name" id="p1-name">KORE</span>
+            <div class="health-bar-container">
+                <div id="player1HealthBar" class="health-bar" style="width: 100%;"></div>
+            </div>
+
+            <!-- 時間計數器 -->
+            <div id="timer">60</div>
+
+            <!-- 玩家二資訊 -->
+            <div class="health-bar-container">
+                <div id="player2HealthBar" class="health-bar" style="width: 100%;"></div>
+            </div>
+            <span class="player-name" id="p2-name">PUCK</span>
+        </div>
+
+        <!-- 遊戲畫布 -->
+        <canvas id="gameCanvas" width="800" height="480"></canvas>
+
+        <!-- 結果文字 -->
+        <div id="result-text"></div>
+
+        <!-- 控制說明 -->
+        <div class="controls" id="controls-p1">
+            P1: 移動(A/D), 跳躍(W), 攻擊(Space)
+        </div>
+        <div class="controls" id="controls-p2">
+            P2: 移動(←/→), 跳躍(↑), 攻擊(Enter)
+        </div>
+    </div>
+
+    <script>
+        // 設定全域變數
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gravity = 0.7; // 重力加速度
+
+        // 獲取 DOM 元素
+        const player1HealthBar = document.getElementById('player1HealthBar');
+        const player2HealthBar = document.getElementById('player2HealthBar');
+        const resultText = document.getElementById('result-text');
+        const timerDisplay = document.getElementById('timer');
+
+        let timer = 60;
+        let gameActive = true;
+        let timerId;
+
+        /**
+         * @class Sprite
+         * 基礎精靈類，用於繪製和更新遊戲對象 (地板、背景等)
+         */
+        class Sprite {
+            constructor({ position, dimensions, color = 'white' }) {
+                this.position = position;
+                this.width = dimensions.width;
+                this.height = dimensions.height;
+                this.color = color;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.position.x, this.position.y, this.width, this.height);
+            }
+        }
+
+        /**
+         * @class Fighter
+         * 格鬥角色類，包含移動、跳躍、攻擊邏輯
+         */
+        class Fighter extends Sprite {
+            constructor({ position, velocity, dimensions, color, offset, attackBoxDimensions, name, keys }) {
+                super({ position, dimensions, color });
+
+                this.velocity = velocity;
+                this.height = dimensions.height;
+                this.width = dimensions.width;
+                this.attackBox = {
+                    position: { x: this.position.x, y: this.position.y },
+                    width: attackBoxDimensions.width,
+                    height: attackBoxDimensions.height,
+                    offset: offset // 攻擊框相對於身體的偏移量
+                };
+                this.isAttacking = false;
+                this.health = 100;
+                this.lastKeyPressed = '';
+                this.name = name;
+                this.keys = keys;
+                this.onGround = false;
+            }
+
+            update() {
+                this.draw();
+
+                // 套用重力 (垂直移動)
+                this.position.y += this.velocity.y;
+                this.position.x += this.velocity.x;
+
+                // 檢查是否落地 (防止穿透地板)
+                if (this.position.y + this.height + this.velocity.y >= canvas.height - 96) {
+                    this.velocity.y = 0;
+                    this.position.y = canvas.height - this.height - 96; // 96 是地板的高度
+                    this.onGround = true;
+                } else {
+                    this.velocity.y += gravity;
+                    this.onGround = false;
+                }
+
+                // 更新攻擊框位置 (隨著角色移動)
+                this.attackBox.position.x = this.position.x + this.attackBox.offset.x;
+                this.attackBox.position.y = this.position.y + this.attackBox.offset.y;
+
+                // 繪製攻擊框 (用於除錯)
+                // if (this.isAttacking) {
+                //     ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+                //     ctx.fillRect(this.attackBox.position.x, this.attackBox.position.y, this.attackBox.width, this.attackBox.height);
+                // }
+
+                // 限制角色不能超出邊界
+                if (this.position.x < 0) this.position.x = 0;
+                if (this.position.x + this.width > canvas.width) this.position.x = canvas.width - this.width;
+            }
+
+            // 攻擊動作
+            attack() {
+                if (!gameActive) return;
+                this.isAttacking = true;
+                setTimeout(() => {
+                    this.isAttacking = false;
+                }, 100); // 攻擊持續 100ms
+            }
+
+            // 跳躍動作
+            jump() {
+                if (this.onGround) {
+                    this.velocity.y = -15; // 設置向上速度
+                }
+            }
+        }
+
+        // 創建地板 (地面)
+        const ground = new Sprite({
+            position: { x: 0, y: canvas.height - 96 },
+            dimensions: { width: canvas.width, height: 96 },
+            color: '#1e1e1e'
+        });
+
+        // 創建玩家一 (KORE)
+        const player = new Fighter({
+            position: { x: 100, y: 100 },
+            velocity: { x: 0, y: 0 },
+            dimensions: { width: 50, height: 150 },
+            color: '#00BFFF', // 藍色
+            offset: { x: 0, y: 0 },
+            attackBoxDimensions: { width: 100, height: 50 },
+            name: 'KORE',
+            keys: { left: 'a', right: 'd', jump: 'w', attack: ' ' }
+        });
+
+        // 創建玩家二 (PUCK)
+        const enemy = new Fighter({
+            position: { x: 650, y: 100 },
+            velocity: { x: 0, y: 0 },
+            dimensions: { width: 50, height: 150 },
+            color: '#FF4500', // 紅色
+            offset: { x: -50, y: 0 }, // 攻擊框向左偏移
+            attackBoxDimensions: { width: 100, height: 50 },
+            name: 'PUCK',
+            keys: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', attack: 'Enter' }
+        });
+
+        const keys = {
+            a: { pressed: false },
+            d: { pressed: false },
+            w: { pressed: false },
+            ' ': { pressed: false },
+            ArrowLeft: { pressed: false },
+            ArrowRight: { pressed: false },
+            ArrowUp: { pressed: false },
+            Enter: { pressed: false }
+        };
+
+        /**
+         * 檢測矩形碰撞
+         * @param {Object} rect1 - 第一個矩形 { position: {x, y}, width, height }
+         * @param {Object} rect2 - 第二個矩形 { position: {x, y}, width, height }
+         * @returns {boolean}
+         */
+        function rectangularCollision({ rectangle1, rectangle2 }) {
+            return (
+                rectangle1.position.x + rectangle1.width >= rectangle2.position.x && // R1 右邊界 > R2 左邊界
+                rectangle1.position.x <= rectangle2.position.x + rectangle2.width && // R1 左邊界 < R2 右邊界
+                rectangle1.position.y + rectangle1.height >= rectangle2.position.y && // R1 下邊界 > R2 上邊界
+                rectangle1.position.y <= rectangle2.position.y + rectangle2.height // R1 上邊界 < R2 下邊界
+            );
+        }
+
+        /**
+         * 處理遊戲結束邏輯
+         * @param {string} text - 要顯示的結果文字
+         */
+        function determineWinner(text) {
+            gameActive = false;
+            clearTimeout(timerId); // 停止計時器
+            resultText.style.opacity = 1;
+            resultText.innerHTML = text;
+        }
+
+        /**
+         * 遊戲計時器
+         */
+        function decreaseTimer() {
+            if (timer > 0) {
+                timerId = setTimeout(decreaseTimer, 1000);
+                timer--;
+                timerDisplay.innerHTML = timer;
+            }
+
+            if (timer === 0) {
+                if (player.health === enemy.health) {
+                    determineWinner('平手！');
+                } else if (player.health > enemy.health) {
+                    determineWinner('KORE 獲勝！');
+                } else {
+                    determineWinner('PUCK 獲勝！');
+                }
+            }
+        }
+
+        /**
+         * 遊戲動畫迴圈
+         */
+        function animate() {
+            window.requestAnimationFrame(animate);
+            // 繪製背景
+            ctx.fillStyle = '#1a1a1a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 繪製地面
+            ground.draw();
+
+            if (!gameActive) return;
+
+            // 重置角色的水平速度
+            player.velocity.x = 0;
+            enemy.velocity.x = 0;
+
+            // 玩家一移動邏輯
+            if (keys.a.pressed && player.lastKeyPressed === 'a') {
+                player.velocity.x = -5;
+            } else if (keys.d.pressed && player.lastKeyPressed === 'd') {
+                player.velocity.x = 5;
+            }
+
+            // 玩家二移動邏輯
+            if (keys.ArrowLeft.pressed && enemy.lastKeyPressed === 'ArrowLeft') {
+                enemy.velocity.x = -5;
+            } else if (keys.ArrowRight.pressed && enemy.lastKeyPressed === 'ArrowRight') {
+                enemy.velocity.x = 5;
+            }
+
+            // 更新並繪製角色
+            player.update();
+            enemy.update();
+
+            // ------------------------------------------
+            // 碰撞檢測 (攻擊)
+            // ------------------------------------------
+
+            // 玩家一攻擊檢測 (是否擊中玩家二)
+            if (player.isAttacking &&
+                rectangularCollision({
+                    rectangle1: player.attackBox,
+                    rectangle2: enemy
+                })) {
+                // 減少玩家二的生命值
+                enemy.health -= 10;
+                player2HealthBar.style.width = enemy.health + '%';
+                player.isAttacking = false; // 重置攻擊狀態
+
+                // 簡單的擊退效果
+                enemy.velocity.x = 10;
+                setTimeout(() => { enemy.velocity.x = 0; }, 200);
+            }
+
+            // 玩家二攻擊檢測 (是否擊中玩家一)
+            if (enemy.isAttacking &&
+                rectangularCollision({
+                    rectangle1: enemy.attackBox,
+                    rectangle2: player
+                })) {
+                // 減少玩家一的生命值
+                player.health -= 10;
+                player1HealthBar.style.width = player.health + '%';
+                enemy.isAttacking = false; // 重置攻擊狀態
+
+                // 簡單的擊退效果
+                player.velocity.x = -10;
+                setTimeout(() => { player.velocity.x = 0; }, 200);
+            }
+
+            // ------------------------------------------
+            // 遊戲結束檢查
+            // ------------------------------------------
+            if (player.health <= 0 || enemy.health <= 0) {
+                if (player.health <= 0 && enemy.health <= 0) {
+                    determineWinner('雙 KO！平手！');
+                } else if (player.health <= 0) {
+                    determineWinner('PUCK 獲勝！');
+                } else {
+                    determineWinner('KORE 獲勝！');
+                }
+            }
+        }
+
+        // ------------------------------------------
+        // 事件監聽 (控制)
+        // ------------------------------------------
+
+        window.addEventListener('keydown', (event) => {
+            if (!gameActive) return;
+
+            // 玩家一控制 (A, D, W, Space)
+            switch (event.key) {
+                case player.keys.right:
+                case 'D':
+                case 'd':
+                    keys.d.pressed = true;
+                    player.lastKeyPressed = 'd';
+                    break;
+                case player.keys.left:
+                case 'A':
+                case 'a':
+                    keys.a.pressed = true;
+                    player.lastKeyPressed = 'a';
+                    break;
+                case player.keys.jump:
+                case 'W':
+                case 'w':
+                    player.jump();
+                    break;
+                case player.keys.attack:
+                case ' ':
+                    player.attack();
+                    event.preventDefault(); // 防止按下空白鍵滾動頁面
+                    break;
+            }
+
+            // 玩家二控制 (Arrow Keys, Enter)
+            switch (event.key) {
+                case enemy.keys.right:
+                    keys.ArrowRight.pressed = true;
+                    enemy.lastKeyPressed = 'ArrowRight';
+                    break;
+                case enemy.keys.left:
+                    keys.ArrowLeft.pressed = true;
+                    enemy.lastKeyPressed = 'ArrowLeft';
+                    break;
+                case enemy.keys.jump:
+                    enemy.jump();
+                    break;
+                case enemy.keys.attack:
+                case 'Enter':
+                    enemy.attack();
+                    break;
+            }
+        });
+
+        window.addEventListener('keyup', (event) => {
+            // 玩家一釋放按鍵
+            switch (event.key) {
+                case 'A':
+                case 'a':
+                    keys.a.pressed = false;
+                    break;
+                case 'D':
+                case 'd':
+                    keys.d.pressed = false;
+                    break;
+            }
+
+            // 玩家二釋放按鍵
+            switch (event.key) {
+                case 'ArrowLeft':
+                    keys.ArrowLeft.pressed = false;
+                    break;
+                case 'ArrowRight':
+                    keys.ArrowRight.pressed = false;
+                    break;
+            }
+        });
+
+        // ------------------------------------------
+        // 啟動遊戲
+        // ------------------------------------------
+        window.onload = function () {
+            decreaseTimer(); // 開始計時
+            animate();       // 開始遊戲迴圈
+        }
+
+    </script>
+</body>
+</html>
